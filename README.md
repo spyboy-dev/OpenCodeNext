@@ -30,7 +30,7 @@ Added by these builds:
 ## Install
 
 Download from
-[Releases](https://github.com/spyboi-dev/OpenCodeNext/releases).
+[Releases](https://github.com/spyboy-dev/OpenCodeNext/releases).
 
 iOS: sideload the IPA with SideStore, AltStore, or LiveContainer.
 Requires iOS 26.0 or later. First launch downloads the Debian
