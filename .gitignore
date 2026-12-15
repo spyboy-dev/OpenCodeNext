@@ -21,3 +21,6 @@ node_modules/
 /OpenCode.xcodeproj/
 # Registries generated at build time by scripts/registries.py.
 *.generated.swift
+
+# First-launch archives fetched and embedded by CI (1.0.5).
+bundled/

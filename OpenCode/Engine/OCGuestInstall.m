@@ -908,9 +908,54 @@ static NSString *const kOCVerifiedRootfsKey = @"oc.verified-rootfs";
 }
 
 + (long long)fullDownloadSize {
-    long long total = 0;
-    for (NSInteger i = 0; i < kOCGuestImageChunkCount; i++) total += kOCGuestImageChunkSizes[i];
-    return total;
+    // Bundled parts install locally; only a build without them
+    // (or with a wrong-size copy) downloads.
+    for (NSInteger i = 0; i < kOCGuestImageChunkCount; i++) {
+        if (![self bundledResourceNamed:kOCGuestImageChunkNames[i] hasSize:kOCGuestImageChunkSizes[i]]) {
+            long long total = 0;
+            for (NSInteger k = 0; k < kOCGuestImageChunkCount; k++) total += kOCGuestImageChunkSizes[k];
+            return total;
+        }
+    }
+    return 0;
+}
+
++ (nullable NSString *)bundledResourcePathNamed:(NSString *)name {
+    NSString *resourcePath = [NSBundle mainBundle].resourcePath;
+    if (!resourcePath.length || !name.length) return nil;
+    NSString *path = [resourcePath stringByAppendingPathComponent:name];
+    return [[NSFileManager defaultManager] fileExistsAtPath:path] ? path : nil;
+}
+
++ (BOOL)bundledResourceNamed:(NSString *)name hasSize:(long long)size {
+    NSString *path = [self bundledResourcePathNamed:name];
+    return path != nil && FileHasSize(path, size);
+}
+
++ (BOOL)copyBundledResourceNamed:(NSString *)name
+                          toPath:(NSString *)path
+                      pinnedSize:(long long)size
+                      pinnedHash:(NSString *)hash {
+    NSString *bundledPath = [self bundledResourcePathNamed:name];
+    if (!bundledPath) return NO;
+    if (!FileHasSize(bundledPath, size) || !FileHasHash(bundledPath, hash)) {
+        OCInstallLog([NSString stringWithFormat:@"Bundled %@ failed verification — falling back to download", name]);
+        return NO;
+    }
+    NSFileManager *fm = [NSFileManager defaultManager];
+    [fm removeItemAtPath:path error:nil];
+    NSError *copyError = nil;
+    if (![fm copyItemAtPath:bundledPath toPath:path error:&copyError]) {
+        OCInstallLog([NSString stringWithFormat:@"Bundled %@ could not be copied into place: %@ — falling back to download",
+                      name, copyError.localizedDescription ?: @"unknown"]);
+        [fm removeItemAtPath:path error:nil];
+        return NO;
+    }
+    if (!FileHasSize(path, size)) {
+        [fm removeItemAtPath:path error:nil];
+        return NO;
+    }
+    return YES;
 }
 
 // Cheap: is the installed image already this build's release? Only
@@ -1251,6 +1296,29 @@ static NSString *const kOCVerifiedRootfsKey = @"oc.verified-rootfs";
                            keptBytes, (long long)gzSize, i + 1, kOCGuestImageChunkCount);
             continue;
         }
+        // Bundled route first (1.0.5): the parts ship inside
+        // the app, hash-verified against the same pins, so a
+        // first launch needs no network. The download below is
+        // only the fallback for a missing or damaged bundle
+        // copy.
+        {
+            long long priorBytes = 0;
+            for (NSInteger k = 0; k < i; k++) priorBytes += kOCGuestImageChunkSizes[k];
+            ReportProgress(progress, (double)i / (double)kOCGuestImageChunkCount * 0.6,
+                           [NSString stringWithFormat:@"Preparing part %ld of %ld…", (long)(i + 1), (long)kOCGuestImageChunkCount],
+                           priorBytes, (long long)gzSize, i + 1, kOCGuestImageChunkCount);
+            if ([self copyBundledResourceNamed:kOCGuestImageChunkNames[i]
+                                        toPath:chunkPath
+                                    pinnedSize:kOCGuestImageChunkSizes[i]
+                                    pinnedHash:kOCGuestImageChunkSHA256[i]]) {
+                OCInstallLog([NSString stringWithFormat:@"Part %ld of %ld installed from the app bundle (route: bundled)",
+                              (long)(i + 1), (long)kOCGuestImageChunkCount]);
+                ReportProgress(progress, (double)(i + 1) / (double)kOCGuestImageChunkCount * 0.6,
+                               [NSString stringWithFormat:@"Preparing part %ld of %ld…", (long)(i + 1), (long)kOCGuestImageChunkCount],
+                               priorBytes + kOCGuestImageChunkSizes[i], (long long)gzSize, i + 1, kOCGuestImageChunkCount);
+                continue;
+            }
+        }
         [fm removeItemAtPath:chunkPath error:nil];
         NSString *chunkURL = [kOCGuestImageChunkBaseURL stringByAppendingString:chunkPath.lastPathComponent];
         // Network failures retry without limit: the part
@@ -1267,7 +1335,7 @@ static NSString *const kOCVerifiedRootfsKey = @"oc.verified-rootfs";
         for (int attempt = 1; !chunkOK; attempt++) {
             NSInteger chunkIndex = i;
             NSString *step = [NSString stringWithFormat:@"Downloading part %ld of %ld…", (long)(chunkIndex + 1), (long)kOCGuestImageChunkCount];
-            OCInstallLog([NSString stringWithFormat:@"Downloading part %ld of %ld… (attempt %d)",
+            OCInstallLog([NSString stringWithFormat:@"Downloading part %ld of %ld… (attempt %d, route: download)",
                           (long)(chunkIndex + 1), (long)kOCGuestImageChunkCount, attempt]);
             long long priorBytes = 0;
             for (NSInteger k = 0; k < chunkIndex; k++) priorBytes += kOCGuestImageChunkSizes[k];
@@ -1338,7 +1406,7 @@ static NSString *const kOCVerifiedRootfsKey = @"oc.verified-rootfs";
             [fm removeItemAtPath:chunkPath error:nil];
             [fm removeItemAtPath:[chunkPath stringByAppendingString:@".resume"] error:nil];
         }
-        OCInstallLog(@"Download verified — part files removed to free space for extraction");
+        OCInstallLog(@"Archive verified — part files removed to free space for extraction");
     }
     if (!extractedVerified) {
         ReportProgress(progress, 0.7, @"Extracting…", 0, 0, 0, 0);

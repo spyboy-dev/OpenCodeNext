@@ -97,9 +97,13 @@ static void OCToolsLog(NSString *line) {
 }
 
 + (long long)toolsDownloadBytes {
+    // Files the app bundle carries install locally (1.0.5);
+    // only a missing or wrong-size bundle copy downloads.
     long long bytes = 0;
-    if (![self fileIsCurrentAtPath:[self bootScriptPath] pinnedHash:kOCBootScriptSHA256]) bytes += kOCBootScriptSize;
-    if (![self fileIsCurrentAtPath:[self bundlePath] pinnedHash:kOCToolBundleSHA256]) bytes += kOCToolBundleSize;
+    if (![self fileIsCurrentAtPath:[self bootScriptPath] pinnedHash:kOCBootScriptSHA256] &&
+        ![OCGuestInstall bundledResourceNamed:@"boot.sh" hasSize:kOCBootScriptSize]) bytes += kOCBootScriptSize;
+    if (![self fileIsCurrentAtPath:[self bundlePath] pinnedHash:kOCToolBundleSHA256] &&
+        ![OCGuestInstall bundledResourceNamed:@"tools.tar.xz" hasSize:kOCToolBundleSize]) bytes += kOCToolBundleSize;
     return bytes;
 }
 
@@ -120,7 +124,7 @@ static void OCToolsLog(NSString *line) {
     NSInteger hashMismatches = 0;
     NSInteger fatalFailures = 0;
     for (NSInteger attempt = 1;; attempt++) {
-        OCToolsLog([NSString stringWithFormat:@"Tools download: %@ (attempt %ld)", name, (long)attempt]);
+        OCToolsLog([NSString stringWithFormat:@"Tools download: %@ (attempt %ld, route: download)", name, (long)attempt]);
         __block BOOL ok = NO;
         __block NSString *dlError = nil;
         __block double lastFraction = 0;
@@ -188,7 +192,7 @@ static void OCToolsLog(NSString *line) {
             dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(YES, nil); });
             return;
         }
-        OCToolsLog([NSString stringWithFormat:@"Tools download: %lld bytes to fetch", total]);
+        OCToolsLog([NSString stringWithFormat:@"Tools install: %lld bytes to prepare (bundled first, download fallback)", total]);
         long long doneBytes = 0;
         for (int i = 0; i < 2; i++) {
             if ([self fileIsCurrentAtPath:files[i].path pinnedHash:files[i].hash]) continue;
@@ -202,6 +206,21 @@ static void OCToolsLog(NSString *line) {
                     progress(overall, step ?: @"Downloading tools", received, total);
                 });
             };
+            // Bundled route first (1.0.5): boot.sh and
+            // tools.tar.xz ship inside the app, verified
+            // against the same pins. Download is the fallback
+            // for a missing or damaged bundle copy.
+            fileProgress(0, @"Preparing tools");
+            if ([OCGuestInstall copyBundledResourceNamed:files[i].name
+                                                  toPath:files[i].path
+                                              pinnedSize:files[i].size
+                                              pinnedHash:files[i].hash]) {
+                [self recordVerifiedFingerprintForPath:files[i].path hash:files[i].hash];
+                OCToolsLog([NSString stringWithFormat:@"Tools install: %@ installed from the app bundle (route: bundled)", files[i].name]);
+                fileProgress(1, @"Preparing tools");
+                doneBytes += files[i].size;
+                continue;
+            }
             NSString *error = nil;
             BOOL ok = [self downloadFileNamed:files[i].name toPath:files[i].path
                                    pinnedHash:files[i].hash pinnedSize:files[i].size
@@ -212,7 +231,7 @@ static void OCToolsLog(NSString *line) {
             }
             doneBytes += files[i].size;
         }
-        OCToolsLog(@"Tools: host copies downloaded and verified");
+        OCToolsLog(@"Tools: host copies ready and verified");
         dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(YES, nil); });
     });
 }

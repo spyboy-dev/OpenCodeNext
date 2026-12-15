@@ -231,6 +231,14 @@ jobs:
           grep -q "logTailText" OpenCode/Engine/EngineHost.swift
           grep -q "No log yet" OpenCode/Engine/EngineStartupView.swift
           if grep -q "bootActivityAt" OpenCode/Engine/OCEngine.m; then echo "FAIL noise-reset watchdog remains"; exit 1; fi
+          # 2026-12-15 bundled first launch: the guest image
+          # parts and tool bundle ship inside the IPA; the
+          # install copies them out locally (route: bundled)
+          # and downloads only as fallback.
+          grep -q "copyBundledResourceNamed" OpenCode/Engine/OCGuestInstall.m
+          grep -q "copyBundledResourceNamed" OpenCode/Engine/OCToolsInstall.m
+          grep -q "route: bundled" OpenCode/Engine/OCGuestInstall.m
+          grep -q "route: bundled" OpenCode/Engine/OCToolsInstall.m
           grep -q "rootfs-termx-fix10" OpenCode/Engine/OCGuestInstall.m
           grep -q "58a52f4d6a88ea4ae7ce9d9e6aab44f97870f9b0d6c164768694590ca74d3990" OpenCode/Engine/OCGuestInstall.m
           grep -q "1d90a9d5cd5194925c495643de2732fa33544f8cd82bd589b1bb2ab3d17d0089" OpenCode/Engine/OCGuestInstall.m
@@ -352,6 +360,38 @@ jobs:
           test "$(shasum -a 256 fw/KosmicKrisp.framework/KosmicKrisp | cut -d' ' -f1)" = "d4829a389610a5d14e0972f59dd30c4620acae5aee2d36116ce80a110ff758be"
           echo "gpu framework sha256 checks passed"
 
+      # First-launch archives ship inside the IPA (1.0.5): the
+      # guest image parts and the tool bundle are fetched from
+      # their pre-releases here, verified against the same pins
+      # the install code checks, and embedded in the .app at
+      # assembly. The repo carries no blobs; a hash mismatch
+      # fails the build instead of shipping a broken bundle.
+      - name: Download bundled engine archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          mkdir -p bundled
+          gh release download rootfs-termx-fix10 \
+            --pattern 'termx-slim-fix10.ext4.gz.part00' \
+            --pattern 'termx-slim-fix10.ext4.gz.part01' \
+            --dir bundled
+          gh release download t10 \
+            --pattern 'boot.sh' \
+            --pattern 'tools.tar.xz' \
+            --dir bundled
+          check() {
+            ACTUAL=$(shasum -a 256 "bundled/$1" | cut -d' ' -f1)
+            echo "$1 sha256: $ACTUAL"
+            test "$ACTUAL" = "$2"
+          }
+          check termx-slim-fix10.ext4.gz.part00 e8ef9a0c745cf3a73e0acf8e7d0ac96d11e0212f52d5e512dea5019767280683
+          check termx-slim-fix10.ext4.gz.part01 0a788be2046f7d8ce633fe7f6ddc41038e6bd12680e632a4f03c8e67efd9d7f4
+          check boot.sh d5aa847da7c0e9371c6236cb62fa25bc57b4f8873b05670c735fe946e225d5fc
+          check tools.tar.xz 7c562f3899863e205655e001c56e7a3c91179433f96758e577f997256fdff8e0
+          ls -lh bundled
+          echo "bundled engine archive sha256 checks passed"
+
       - name: Generate project
         env:
           APP_STORE: "1"
@@ -403,6 +443,14 @@ jobs:
           test "$(shasum -a 256 Payload/OpenCode.app/Frameworks/MesaEGL.framework/MesaEGL | cut -d' ' -f1)" = "e139bfdfa79cc3558e0c54c5800aacca68de01a89b5baaac5bb46d9ad1322a7d"
           test "$(shasum -a 256 Payload/OpenCode.app/Frameworks/MesaGallium.framework/MesaGallium | cut -d' ' -f1)" = "2e978b037ce2373593f9937d43c73e0a0682e658c5625a765ba029ee0c4873d9"
           test "$(shasum -a 256 Payload/OpenCode.app/Frameworks/KosmicKrisp.framework/KosmicKrisp | cut -d' ' -f1)" = "d4829a389610a5d14e0972f59dd30c4620acae5aee2d36116ce80a110ff758be"
+          # First-launch archives ride in the app Resources
+          # (1.0.5): the install code copies them out locally
+          # and only downloads when a bundled copy is missing
+          # or fails its pin.
+          cp bundled/termx-slim-fix10.ext4.gz.part00 Payload/OpenCode.app/
+          cp bundled/termx-slim-fix10.ext4.gz.part01 Payload/OpenCode.app/
+          cp bundled/boot.sh Payload/OpenCode.app/
+          cp bundled/tools.tar.xz Payload/OpenCode.app/
           # Frameworks keep the exact bytes verified above; signing stays
           # with the deep app sign below, as in every earlier build.
           codesign --force --deep --sign - --entitlements OpenCode/OpenCode.entitlements Payload/OpenCode.app
@@ -442,6 +490,18 @@ jobs:
           test "$(shasum -a 256 Payload/OpenCode.app/Frameworks/MesaGallium.framework/MesaGallium | cut -d' ' -f1)" = "2e978b037ce2373593f9937d43c73e0a0682e658c5625a765ba029ee0c4873d9"
           test "$(shasum -a 256 Payload/OpenCode.app/Frameworks/KosmicKrisp.framework/KosmicKrisp | cut -d' ' -f1)" = "d4829a389610a5d14e0972f59dd30c4620acae5aee2d36116ce80a110ff758be"
           echo "embedded framework sha256 checks passed"
+          echo "--- bundled engine archives ---"
+          check_bundled() {
+            test -f "Payload/OpenCode.app/$1"
+            ACTUAL=$(shasum -a 256 "Payload/OpenCode.app/$1" | cut -d' ' -f1)
+            echo "$1 sha256: $ACTUAL"
+            test "$ACTUAL" = "$2"
+          }
+          check_bundled termx-slim-fix10.ext4.gz.part00 e8ef9a0c745cf3a73e0acf8e7d0ac96d11e0212f52d5e512dea5019767280683
+          check_bundled termx-slim-fix10.ext4.gz.part01 0a788be2046f7d8ce633fe7f6ddc41038e6bd12680e632a4f03c8e67efd9d7f4
+          check_bundled boot.sh d5aa847da7c0e9371c6236cb62fa25bc57b4f8873b05670c735fe946e225d5fc
+          check_bundled tools.tar.xz 7c562f3899863e205655e001c56e7a3c91179433f96758e577f997256fdff8e0
+          echo "bundled engine archive checks passed"
           echo "--- @rpath dependencies resolve inside the app ---"
           check_rpath_deps() {
             echo "deps of $1:"

@@ -61,7 +61,30 @@ extern const long long kOCGuestImageSize;     // bytes of the extracted image
 
 // Bytes an install or update downloads: the whole archive, as
 // the sum of its parts. The startup window names this size.
+// Zero when both parts ship inside the app bundle (the normal
+// case since 1.0.5): first launch then needs no network.
 + (long long)fullDownloadSize;
+
+// The app bundle's copy of a first-launch archive (guest image
+// part, boot.sh, tools.tar.xz), or nil when this build does not
+// carry it. CI embeds the archives in the .app Resources after
+// verifying them against the same pins the install checks.
++ (nullable NSString *)bundledResourcePathNamed:(NSString *)name;
+
+// True when the bundle carries name at the pinned size (cheap
+// stat, no hash). The install itself still hash-verifies the
+// bundled bytes before using them.
++ (BOOL)bundledResourceNamed:(NSString *)name hasSize:(long long)size;
+
+// Install name from the app bundle to path: the bundled bytes
+// must match the pinned size and SHA-256, then they are copied
+// into place. Returns NO when the bundle does not carry the
+// file, the hash differs, or the copy fails; the caller then
+// falls back to the download path.
++ (BOOL)copyBundledResourceNamed:(NSString *)name
+                          toPath:(NSString *)path
+                      pinnedSize:(long long)size
+                      pinnedHash:(NSString *)hash;
 
 // Full SHA-256 of the file, or nil when it cannot be read. The
 // launch update check uses this (not guestImageHashValidAt:) so a
