@@ -21,7 +21,7 @@ struct FeedbackTests {
 
     #expect(components.scheme == "https")
     #expect(components.host == "github.com")
-    #expect(components.path == "/spyboi-dev/opencode-ios/issues/new")
+    #expect(components.path == "/spyboy-dev/OpenCodeNext/issues/new")
     #expect(items["title"] == "Export chats")
     #expect(items["body"] == "Please add export & share.\nIt would help.\n\nCategory: Idea\nApp: OpenCode iOS 1.0 (37)\nServer: This iPhone")
     #expect(url.absoluteString.contains("export%20%26%20share"))
@@ -53,7 +53,7 @@ struct FeedbackTests {
 
     #expect(opened.value.count == 1)
     #expect(opened.value.first?.host == "github.com")
-    #expect(opened.value.first?.path == "/spyboi-dev/opencode-ios/issues/new")
+    #expect(opened.value.first?.path == "/spyboy-dev/OpenCodeNext/issues/new")
     #expect(played.value == [.confirm, .success])
   }
 

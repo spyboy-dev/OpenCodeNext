@@ -3,7 +3,7 @@
 <!-- tallow -->
 
 The OpenCode app for Android (Kotlin, Jetpack Compose, Material 3 Expressive).
-Lives in `android/` of github.com/spyboi-dev/OpenCodeNext; the iOS app is at the repo root.
+Lives in `android/` of github.com/spyboy-dev/OpenCodeNext; the iOS app is at the repo root.
 Work goes directly on `main`. The repo workflow (`.github/workflows/build-official-shell.yml`)
 builds the release APK and publishes it with the iOS IPA in one release per push.
 `scripts/check.sh` is the local check (assembleDebug + lintDebug + unit tests).

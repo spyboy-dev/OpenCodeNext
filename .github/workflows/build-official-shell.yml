@@ -88,7 +88,7 @@ jobs:
           if grep -R "api.blhp.app" OpenCode OpenCodeShare; then echo "FAIL Bellhop endpoint present"; exit 1; fi
           if grep -R "bh_pub_" OpenCode OpenCodeShare; then echo "FAIL Bellhop key present"; exit 1; fi
           if grep -R "mobile-notifications/pair" OpenCode OpenCodeShare; then echo "FAIL notification pairing call present"; exit 1; fi
-          grep -q "https://github.com/spyboi-dev/OpenCodeNext/issues/new" OpenCode/Settings/Feedback/FeedbackPayload.swift
+          grep -q "https://github.com/spyboy-dev/OpenCodeNext/issues/new" OpenCode/Settings/Feedback/FeedbackPayload.swift
           test -f OpenCode/Settings/WhatsNew/Entries/2026-12-06-01-voice-notifications-feedback.swift
           python3 - <<'PY'
           import plistlib
