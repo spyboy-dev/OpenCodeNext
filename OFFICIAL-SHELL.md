@@ -1737,3 +1737,48 @@ bytes, SHA-256 40ed7865...) and OpenCode-1.0.3.apk
 the release; the APK signature verifies (v2 scheme) and
 its engine manifest reads version 2.5.1; the IPA binary
 carries the t10 pins.
+
+## First-launch download fix + 1.0.4 (2026-12-15)
+
+Device log showed first-launch setup failing: the guest
+image part download returned 9 bytes ("Not Found") on
+every attempt. Root cause: the build-input pre-releases
+were never restored on spyboy-dev after the spyboi-dev
+suspension (2026-12-12) and migration (2026-12-13), and
+every pin still pointed at the suspended account. Only
+v1.0.3 existed on spyboy-dev.
+
+Restored on spyboy-dev with the same tags, asset names
+and digests as the shipped pins: rootfs-termx-fix10
+(termx-slim-fix10.ext4.gz.part00 104,857,600 bytes
+SHA-256 e8ef9a0c..., part01 43,161,054 bytes SHA-256
+0a788be2...), t10 (boot.sh 36,166 bytes SHA-256
+d5aa847d..., tools.tar.xz 131,389,424 bytes SHA-256
+7c562f38...), framework-e1358dd90
+(KRuntime_6_18_4K.framework.zip, gpu-frameworks.zip;
+inner binaries match the CI hash pins),
+android-engine-v2.5.1 (opencode-engine-aarch64.tar.gz
+136,335,812 bytes SHA-256 cd340feb...). Every public
+download URL was fetched and hashed against the pins.
+
+Pins repointed spyboi-dev to spyboy-dev in
+OCGuestInstall.m, OCToolsInstall.m, FeedbackPayload.swift,
+FeedbackTests.swift, fetch-engine.sh, the workflow grep,
+android/AGENTS.md and docs. Commit 635ee81. Installed
+1.0.3 builds pin the suspended account's URLs and cannot
+heal; fresh installs need 1.0.4.
+
+CI run 49571442811 (head 635ee81): attempt 1 iOS job
+cancelled with zero steps (runner not acquired), Android
+green; rerun of failed jobs green on both platforms and
+published v1.0.4: OpenCode-1.0.4.ipa (60,118,676 bytes,
+SHA-256 4634415b...) and OpenCode-1.0.4.apk (183,372,677
+bytes, SHA-256 6241c13a...). Digests match the release;
+the APK signature verifies (v2 scheme); the IPA binary
+carries the spyboy-dev rootfs and t10 pins and no
+spyboi-dev reference.
+
+Unfixed IPA assets deleted at the user's direction:
+OpenCodeNext v1.0.3 OpenCode-1.0.3.ipa (APK kept) and
+TermX termx-bf9362b TermX-bf9362b.ipa. Build-input
+pre-releases untouched.
