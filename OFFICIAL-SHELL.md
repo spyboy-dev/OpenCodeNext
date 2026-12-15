@@ -1782,3 +1782,44 @@ Unfixed IPA assets deleted at the user's direction:
 OpenCodeNext v1.0.3 OpenCode-1.0.3.ipa (APK kept) and
 TermX termx-bf9362b TermX-bf9362b.ipa. Build-input
 pre-releases untouched.
+
+## OpenCodeNext 1.0.5 (2026-12-15): first-launch archives bundled in the IPA
+
+User direction: "the image is small so we can also bundle
+it with ipa do same for opencode" (TermX did the same).
+First launch no longer downloads: the guest image parts
+(termx-slim-fix10.ext4.gz.part00 104,857,600 bytes
+SHA-256 e8ef9a0c..., part01 43,161,054 bytes SHA-256
+0a788be2...) and the tool bundle (boot.sh 36,166 bytes
+SHA-256 d5aa847d..., tools.tar.xz 131,389,424 bytes
+SHA-256 7c562f38...) ship in the .app Resources. CI
+fetches them from the rootfs-termx-fix10 and t10
+pre-releases, verifies each against the install pins
+(build fails on mismatch), and embeds them at IPA
+assembly beside the frameworks; the repo carries no
+blobs (bundled/ gitignored).
+
+Install route: OCGuestInstall and OCToolsInstall check
+the app bundle first; a bundled archive that matches its
+pinned size and SHA-256 is copied into staging locally
+(engine.log: route: bundled) and the existing verify,
+assemble, extract, and atomic-swap pipeline runs
+unchanged. The download path remains only as fallback
+for a missing or hash-mismatched bundle copy (route:
+download). fullDownloadSize and toolsDownloadBytes
+report zero when the bundle carries the archives, so
+the update row no longer names a download. Commit
+e0e2b9c.
+
+CI run 49614597701 (head e0e2b9c) succeeded attempt 1
+and published v1.0.5: OpenCode-1.0.5.ipa (337,535,208
+bytes, SHA-256 18b1b6c1..., up from 60,118,676 bytes in
+1.0.4; the archives are already compressed, so the IPA
+grows by roughly their size) and OpenCode-1.0.5.apk
+(183,372,677 bytes, SHA-256 2a72267e..., unchanged in
+behavior). Verified locally: digests match the release,
+the four archives sit in Payload/OpenCode.app and hash
+to their pins, the binary carries no spyboi-dev
+reference, and the APK signature verifies (v2 scheme).
+Device proof pending: fresh install first launch with
+route: bundled lines in engine.log and no download.
