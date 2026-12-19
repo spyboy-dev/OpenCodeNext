@@ -335,6 +335,13 @@ jobs:
           XCODE=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$XCODE")
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
+          # Some runner images ship Xcode without the Metal toolchain
+          # component; CompileMetalFile then fails the whole build
+          # (run 50449119129, both attempts). Fetch it when missing.
+          if ! xcrun metal --version >/dev/null 2>&1; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal --version
           for x in /Applications/Xcode*.app; do
             REAL=$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "$x")
             if [ "$REAL" != "$XCODE" ]; then sudo rm -rf "$x"; fi
