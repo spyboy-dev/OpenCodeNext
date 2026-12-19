@@ -1823,3 +1823,41 @@ to their pins, the binary carries no spyboi-dev
 reference, and the APK signature verifies (v2 scheme).
 Device proof pending: fresh install first launch with
 route: bundled lines in engine.log and no download.
+
+## OpenCodeNext 1.0.6 (2026-12-19): boot watchdog survives a slow first boot
+
+Device proof for 1.0.5 landed 2026-12-19: fresh install
+installed the image and tools via route: bundled with no
+download (17 s), guest booted Debian 13. It never reached
+the UI. Root cause: the boot watchdog allowed 120 s with
+no progress events, but before the shell prompt there are
+no progress events at all, and a fresh-overlay first boot
+under the interpreter spends minutes in kernel/systemd
+startup (guest clock 14.8 s at 124 s wall, console still
+flowing). The watchdog was about to fail that live boot
+as "The server didn't come up in the guest".
+
+Fix (95ce64d, pushed as 83a8aca): while the shell prompt
+is unseen and console output flowed within 45 s, the
+watchdog extends the bound, logs once a minute naming
+the last console line, and shows "Starting Linux...";
+600 s hard cap fails as "The guest didn't finish
+booting". After the prompt, only real progress counts,
+unchanged.
+
+CI: run 50449119129 failed both attempts in the iOS
+Build step, CompileMetalFile only: the runner image's
+Xcode 27.3 RC lacks the Metal toolchain component. The
+workflow now downloads it when xcrun metal is missing
+(84566a8, pushed as 06b1808). Run 50452276114 succeeded
+attempt 1 and published v1.0.6: OpenCode-1.0.6.ipa
+(337,553,925 bytes, SHA-256 66673f8e...) and
+OpenCode-1.0.6.apk (183,372,673 bytes, SHA-256
+1db5160f...). Verified locally: digests match the
+release, the four bundled archives hash to their pins,
+the binary carries no spyboi-dev reference, and the APK
+signature verifies. Engine stays 2.5.1; upstream engine
+v2.6.4 (2026-12-18) and newer iOS shell dev were not
+adopted in this defect-fix release. Device proof
+pending: fresh install reaching the UI past the old
+120 s bound, with "guest still booting" log lines.
