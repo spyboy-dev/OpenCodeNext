@@ -180,6 +180,20 @@ static NSString *const kGuestImageInstalled = @"oc.guestImageInstalled";
 @property (nonatomic, strong, nullable) NSDate *bootProgressAt;
 @property (nonatomic, strong, nullable) NSTimer *bootWatchdogTimer;
 @property (nonatomic, strong, nullable) NSDate *bootWatchdogFailAt;
+// Pre-login guest liveness: the last console chunk and its
+// last non-empty line. Before the shell prompt there are no
+// PROGRESS events at all — kernel and systemd output is the
+// only sign the guest is advancing, and on a fresh overlay
+// under the interpreter that phase alone can pass the 120 s
+// progress bound (device log 2026-12-19: guest clock 14.8 s
+// at 124 s wall, console still flowing, watchdog about to
+// fail a boot that was alive). Console activity therefore
+// extends the bound while the shell prompt is unseen, up to
+// a hard pre-login cap; after the prompt, only real progress
+// counts, as before.
+@property (nonatomic, strong, nullable) NSDate *lastConsoleAt;
+@property (nonatomic, copy, nullable) NSString *lastConsoleLine;
+@property (nonatomic, strong, nullable) NSDate *bootSlowNotedAt;
 // The tools push in flight, for the stall bound: bytes
 // must keep moving or the boot fails by name (20 s of
 // no bytes shows Retrying, 60 s fails).
@@ -730,6 +744,33 @@ static NSString *const kGuestImageInstalled = @"oc.guestImageInstalled";
     }
     NSDate *progress = self.bootProgressAt ?: now;
     if ([now timeIntervalSinceDate:progress] > 120) {
+        // Pre-login, console output is the only progress
+        // there is: a fresh-overlay first boot under the
+        // interpreter can spend minutes in kernel/systemd
+        // startup with the console flowing the whole time
+        // (2026-12-19). While it flows, the boot is alive —
+        // extend and say so, instead of failing it as a
+        // server that never came up. The hard cap keeps a
+        // truly wedged guest a named failure, and the last
+        // console line names where it stopped.
+        if (!self.shellPromptSeen && self.lastConsoleAt &&
+            [now timeIntervalSinceDate:self.lastConsoleAt] < 45) {
+            NSTimeInterval bootAge = self.bootStartedAt ? [now timeIntervalSinceDate:self.bootStartedAt] : 0;
+            if (bootAge > 600) {
+                [self appendEngineLogSync:[NSString stringWithFormat:@"Boot watchdog: guest still pre-login after %.0f s — last console line: %@",
+                    bootAge, self.lastConsoleLine ?: @"(none)"]];
+                [self failBootWithReason:@"The guest didn't finish booting" stage:OCFailureStageEngine];
+                return;
+            }
+            if (!self.bootSlowNotedAt || [now timeIntervalSinceDate:self.bootSlowNotedAt] > 60) {
+                self.bootSlowNotedAt = now;
+                [self appendEngineLogSync:[NSString stringWithFormat:@"Boot watchdog: guest still booting (%.0f s, console active) — last console line: %@",
+                    bootAge, self.lastConsoleLine ?: @"(none)"]];
+                [self setServeProgress:self.serveProgressValue status:@"Starting Linux…"];
+            }
+            self.bootProgressAt = [now dateByAddingTimeInterval:-60];
+            return;
+        }
         [self appendEngineLogSync:@"Boot watchdog: no boot progress for 120 s — typing recovery lines"];
         [self scheduleServeRecoveryCheck:self.serveGeneration];
         self.bootWatchdogFailAt = [NSDate dateWithTimeIntervalSinceNow:15];
@@ -1444,6 +1485,11 @@ static NSString *OCEngineStripANSI(NSString *line) {
         dispatch_async(dispatch_get_main_queue(), ^{
             typeof(self) promptSelf = weakPrompt;
             if (!promptSelf) return;
+            promptSelf.lastConsoleAt = [NSDate date];
+            for (NSString *piece in [copy componentsSeparatedByString:@"\n"]) {
+                NSString *trimmed = [OCEngineStripANSI(piece) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                if (trimmed.length) promptSelf.lastConsoleLine = trimmed;
+            }
             NSString *window = [(promptSelf.phase1PromptTail ?: @"") stringByAppendingString:copy];
             NSUInteger found = 0;
             NSRange search = NSMakeRange(0, window.length);
@@ -1683,6 +1729,9 @@ static NSString *OCEngineStripANSI(NSString *line) {
         [self setServeProgress:0.05 status:@"Starting…"];
         [self startBootWatchdogIfNeeded];
         self.bootStartedAt = [NSDate date];
+        self.lastConsoleAt = nil;
+        self.lastConsoleLine = nil;
+        self.bootSlowNotedAt = nil;
         [self appendEngineLogSync:@"Guest boot started"];
         // A fresh boot means a fresh console: the shell prompt
         // sighting from any earlier boot is stale, so phase 1
